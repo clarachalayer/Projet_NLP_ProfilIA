@@ -1,0 +1,55 @@
+﻿CompetencyID;Competency;BlockID;BlockName;Keywords
+C01;Nettoyer et préparer des jeux de données bruts avec Python et pandas (valeurs manquantes, doublons, formats);1;Analyse de données et statistiques;nettoyage, préparation, pandas, Python, valeurs manquantes
+C02;Interroger, joindre et agréger des données avec des requêtes SQL;1;Analyse de données et statistiques;SQL, requêtes, jointures, agrégation
+C03;Mener une analyse exploratoire pour dégager des tendances, des corrélations et des anomalies;1;Analyse de données et statistiques;analyse exploratoire, EDA, tendances, corrélations
+C04;Appliquer des statistiques descriptives et inférentielles (tests d'hypothèses, intervalles de confiance);1;Analyse de données et statistiques;statistiques, tests d'hypothèses, inférence, probabilités
+C05;Concevoir et analyser des tests A/B pour mesurer l'effet d'un changement;1;Analyse de données et statistiques;A/B testing, expérimentation, significativité
+C06;Analyser des séries temporelles et produire des prévisions;1;Analyse de données et statistiques;séries temporelles, prévision, saisonnalité
+C07;Définir et suivre des indicateurs de performance à partir de données métier;1;Analyse de données et statistiques;KPI, indicateurs, reporting, suivi de performance
+C08;Contrôler la qualité, la fiabilité et la cohérence des données;1;Analyse de données et statistiques;qualité des données, contrôle, cohérence, validation
+C09;Automatiser des analyses récurrentes avec des scripts Python ou R et des notebooks;1;Analyse de données et statistiques;automatisation, scripts, notebooks, R, Python
+C10;Entraîner des modèles de classification supervisée (régression logistique, arbres de décision, forêts aléatoires);2;Machine Learning;classification, apprentissage supervisé, scikit-learn
+C11;Construire des modèles de régression pour prédire une valeur numérique;2;Machine Learning;régression, prédiction, modèle linéaire
+C12;Segmenter des données par clustering non supervisé (k-means, DBSCAN) et réduire leur dimension;2;Machine Learning;clustering, non supervisé, k-means, ACP
+C13;Créer, transformer et sélectionner des variables explicatives pour améliorer un modèle;2;Machine Learning;feature engineering, sélection de variables, encodage
+C14;Évaluer un modèle avec des métriques adaptées et la validation croisée;2;Machine Learning;évaluation, métriques, validation croisée, précision, rappel
+C15;Optimiser les hyperparamètres d'un modèle par recherche systématique;2;Machine Learning;hyperparamètres, grid search, optimisation
+C16;Utiliser des méthodes d'ensemble comme le gradient boosting (XGBoost, LightGBM);2;Machine Learning;gradient boosting, XGBoost, méthodes d'ensemble
+C17;Gérer des classes déséquilibrées et corriger le surapprentissage;2;Machine Learning;déséquilibre de classes, surapprentissage, régularisation
+C18;Interpréter et expliquer les prédictions d'un modèle (importance des variables, SHAP);2;Machine Learning;interprétabilité, explicabilité, SHAP
+C19;Concevoir et entraîner des réseaux de neurones profonds avec PyTorch ou TensorFlow;3;Deep Learning, NLP et vision;deep learning, réseaux de neurones, PyTorch, TensorFlow
+C20;Prétraiter du texte : tokenisation, lemmatisation et normalisation;3;Deep Learning, NLP et vision;NLP, tokenisation, lemmatisation, prétraitement de texte
+C21;Représenter des textes par des embeddings (Word2Vec, SBERT) et mesurer leur similarité sémantique;3;Deep Learning, NLP et vision;embeddings, similarité sémantique, SBERT, Word2Vec
+C22;Affiner des modèles transformers comme BERT pour la classification de texte ou l'extraction d'entités;3;Deep Learning, NLP et vision;transformers, BERT, fine-tuning, entités nommées
+C23;Intégrer des grands modèles de langage dans une application (prompts, RAG, agents);3;Deep Learning, NLP et vision;LLM, IA générative, RAG, prompt engineering, agents
+C24;Entraîner des réseaux convolutifs pour la classification d'images;3;Deep Learning, NLP et vision;vision par ordinateur, CNN, classification d'images
+C25;Détecter et segmenter des objets dans des images ou des vidéos;3;Deep Learning, NLP et vision;détection d'objets, segmentation, YOLO, vidéo
+C26;Réutiliser des modèles préentraînés par apprentissage par transfert;3;Deep Learning, NLP et vision;transfer learning, modèles préentraînés, Hugging Face
+C27;Entraîner des modèles sur GPU et optimiser leur inférence (quantification, distillation);3;Deep Learning, NLP et vision;GPU, optimisation, inférence, quantification
+C28;Construire des pipelines ETL ou ELT pour collecter, transformer et charger des données;4;Data Engineering et Big Data;ETL, ELT, pipeline de données, ingestion
+C29;Traiter de gros volumes de données en calcul distribué avec Spark;4;Data Engineering et Big Data;Spark, big data, calcul distribué, PySpark
+C30;Modéliser un entrepôt de données (schéma en étoile, tables de faits et de dimensions);4;Data Engineering et Big Data;data warehouse, modélisation, schéma en étoile
+C31;Orchestrer et planifier des flux de données avec un outil comme Airflow;4;Data Engineering et Big Data;orchestration, Airflow, planification, workflows
+C32;Ingérer et traiter des données en temps réel avec Kafka ou un outil de streaming;4;Data Engineering et Big Data;streaming, temps réel, Kafka
+C33;Concevoir et administrer des bases de données relationnelles et NoSQL;4;Data Engineering et Big Data;bases de données, PostgreSQL, MongoDB, NoSQL
+C34;Mettre en place un data lake ou un lakehouse et choisir les formats de stockage adaptés;4;Data Engineering et Big Data;data lake, lakehouse, Parquet, stockage
+C35;Transformer, tester et documenter des données analytiques avec un outil comme dbt;4;Data Engineering et Big Data;dbt, transformation, tests de données, analytics engineering
+C36;Définir l'architecture d'une plateforme de données et sa gouvernance (sécurité, catalogue, accès);4;Data Engineering et Big Data;architecture data, gouvernance, sécurité, catalogue
+C37;Exposer un modèle de machine learning sous forme d'API (FastAPI, Flask);5;MLOps et Cloud;API, déploiement de modèle, FastAPI, Flask
+C38;Conteneuriser une application avec Docker;5;MLOps et Cloud;Docker, conteneurs, images
+C39;Déployer et mettre à l'échelle des services sur Kubernetes;5;MLOps et Cloud;Kubernetes, orchestration de conteneurs, passage à l'échelle
+C40;Mettre en place des pipelines d'intégration et de déploiement continus;5;MLOps et Cloud;CI/CD, GitHub Actions, automatisation, déploiement continu
+C41;Utiliser les services d'un fournisseur cloud (AWS, Azure ou GCP) pour le calcul et le stockage;5;MLOps et Cloud;cloud, AWS, Azure, GCP
+C42;Suivre les expériences et versionner les modèles et les données (MLflow, DVC);5;MLOps et Cloud;MLflow, suivi d'expériences, versionnement de modèles
+C43;Surveiller un modèle en production et détecter la dérive des données;5;MLOps et Cloud;monitoring, dérive, production, alertes
+C44;Décrire et provisionner une infrastructure par le code (Terraform);5;MLOps et Cloud;infrastructure as code, Terraform, provisionnement
+C45;Écrire du code maintenable, testé et versionné avec Git;5;MLOps et Cloud;Git, tests unitaires, qualité de code, revue de code
+C46;Créer des tableaux de bord interactifs avec Power BI ou Tableau;6;Visualisation, BI et pilotage;tableau de bord, Power BI, Tableau, dashboard
+C47;Concevoir des visualisations claires et adaptées au message (matplotlib, plotly);6;Visualisation, BI et pilotage;visualisation, graphiques, matplotlib, plotly
+C48;Présenter des résultats d'analyse à un public non technique;6;Visualisation, BI et pilotage;data storytelling, communication, vulgarisation, présentation
+C49;Recueillir les besoins métier et les traduire en spécifications;6;Visualisation, BI et pilotage;recueil du besoin, spécifications, analyse fonctionnelle
+C50;Piloter un projet data en méthode agile (backlog, sprints, Scrum);6;Visualisation, BI et pilotage;gestion de projet, agile, Scrum, planification
+C51;Coordonner une équipe pluridisciplinaire et les parties prenantes;6;Visualisation, BI et pilotage;coordination, management, parties prenantes
+C52;Rédiger la documentation et les rapports d'un projet;6;Visualisation, BI et pilotage;documentation, rapport, rédaction
+C53;Veiller à la conformité RGPD et à l'usage éthique des données;6;Visualisation, BI et pilotage;RGPD, éthique, conformité, données personnelles
+C54;Estimer la valeur métier d'un cas d'usage et prioriser les projets;6;Visualisation, BI et pilotage;valeur métier, ROI, priorisation, cas d'usage
