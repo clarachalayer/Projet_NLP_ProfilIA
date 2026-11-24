@@ -319,6 +319,16 @@ window.scrollTo({top: 0, behavior: 'smooth'});
 </script>"""
 
 
+def remonter_en_haut():
+    """Remonte la page au changement d'étape, quelle que soit la version de Streamlit."""
+    try:  # versions récentes : le script s'exécute directement dans la page
+        st.html(SCRIPT_HAUT_DE_PAGE, unsafe_allow_javascript=True)
+    except TypeError:  # versions plus anciennes : script dans une iframe invisible
+        import streamlit.components.v1 as components
+        components.html(SCRIPT_HAUT_DE_PAGE.replace("document.", "window.parent.document.")
+                        .replace("window.scrollTo", "window.parent.scrollTo"), height=0)
+
+
 def entete(etape: int):
     barres = "".join(f'<span class="{"on" if i == etape else "done" if i < etape else ""}"></span>'
                      for i in range(len(ETAPES)))
@@ -473,7 +483,7 @@ def etape_recap():
 st.set_page_config(page_title="ProfilIA", page_icon="🧭", layout="centered")
 st.markdown(CSS, unsafe_allow_html=True)
 if st.session_state.pop("scroll", False):
-    st.html(SCRIPT_HAUT_DE_PAGE, unsafe_allow_javascript=True)
+    remonter_en_haut()
 
 if st.session_state.get("soumis"):
     st.markdown(
