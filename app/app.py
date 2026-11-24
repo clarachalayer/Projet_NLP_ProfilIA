@@ -1,7 +1,21 @@
+"""ProfilIA · formulaire adaptatif (partie D) : questionnaire pas à pas + stockage CSV/JSON.
 
+Chaque étape s'adapte aux réponses précédentes :
+  1. Profil      -> domaines puis métiers (issus de data/metiers.csv)
+  2. Parcours    -> questions ouvertes reformulées selon la situation et les métiers choisis
+  3. Expériences -> questions guidées générées à partir des compétences clés de ces métiers
+  4. Niveaux     -> Likert sur les seuls blocs utiles, pré-réglé d'après l'étape 3
+  5. Outils      -> outils des domaines choisis, pré-cochés d'après les textes libres
+  6. Récap       -> relecture et envoi
+
+Lancement depuis la racine du projet :  streamlit run app/app.py
+"""
+import html
 import json
 import os
+import re
 import uuid
+from collections import Counter, defaultdict
 from datetime import datetime
 
 import pandas as pd
@@ -14,75 +28,107 @@ METIERS_CSV = os.path.join(DATA_DIR, "metiers.csv")
 REPONSES_CSV = os.path.join(DATA_DIR, "reponses.csv")
 REPONSES_JSON = os.path.join(DATA_DIR, "reponses.json")
 
-# Volume de texte libre : en dessous du minimum, SBERT n'a pas assez de matière
-MOTS_MIN, MOTS_CIBLE = 60, 150
+MOTS_MIN, MOTS_CIBLE = 60, 150  # texte libre : minimum pour SBERT, et cible idéale
+NB_GUIDEES = 6                  # nombre de questions guidées posées
+NB_LIKERT = 5                   # nombre maximum d'échelles de Likert
+BLOCS_DATA = {1, 2, 3, 4, 5, 6}  # blocs regroupés dans le domaine « Data et IA »
+BLOC_TRANSVERSE = 7
+DOMAINE_DATA = "Data et IA"
 
 NIVEAUX = {1: "Débutant", 2: "Notions", 3: "Intermédiaire", 4: "Avancé", 5: "Expert"}
 
-OUTILS = [
-    "Python", "SQL", "R", "Excel", "pandas / NumPy", "scikit-learn",
-    "PyTorch / TensorFlow", "Hugging Face", "Spark", "Airflow / dbt",
-    "Docker", "Kubernetes", "Cloud (AWS, GCP, Azure)", "MLflow", "Git / CI-CD",
-    "Power BI / Tableau",
-]
+# Outils proposés selon le domaine. Les variantes séparées par « / » servent
+# aussi à détecter l'outil dans les textes libres pour le pré-cocher.
+OUTILS_COMMUNS = ["Word / PowerPoint", "Excel", "Notion / Trello", "Teams / Slack"]
+OUTILS_PAR_DOMAINE = {
+    DOMAINE_DATA: ["Python", "SQL", "pandas / NumPy", "scikit-learn", "PyTorch / TensorFlow",
+                   "Hugging Face", "Spark", "Airflow / dbt", "Docker", "MLflow", "Power BI / Looker"],
+    "Commerce et vente": ["Salesforce", "HubSpot", "LinkedIn Sales Navigator", "Logiciel de caisse"],
+    "Marketing": ["Google Analytics", "Google Ads", "Meta Ads", "HubSpot", "Brevo / Mailchimp", "SEMrush"],
+    "Communication": ["Canva", "WordPress", "Hootsuite / Buffer", "Meltwater / Cision"],
+    "Design et création": ["Figma", "Photoshop", "Illustrator", "InDesign", "Premiere Pro / After Effects"],
+    "Finance et comptabilité": ["SAP", "Sage / Cegid", "Power BI", "VBA"],
+    "Ressources humaines": ["SIRH / Workday", "Silae / logiciel de paie", "LinkedIn Recruiter", "Welcome to the Jungle"],
+    "Juridique et conformité": ["Dalloz / Lexis", "Doctrine", "Outils de veille réglementaire"],
+    "Supply chain, production et qualité": ["SAP / ERP", "WMS", "Lean / Six Sigma", "MES"],
+    "Informatique et cybersécurité": ["Git / GitHub", "JavaScript / React", "Java / Spring", "Linux",
+                                      "Docker", "Jira", "SIEM / Splunk", "Wireshark"],
+    "Conseil et transformation": ["Jira / Confluence", "Miro", "Power BI", "Méthodes agiles / Scrum"],
+}
 
-# Questions ouvertes : le cœur de l'analyse SBERT. Les conseils orientent
-# l'utilisateur vers le vocabulaire des compétences du référentiel.
-QUESTIONS_OUVERTES = [
-    ("experience", "Vos expériences en data ou en IA",
-     "Stages, alternance, emplois, cours : quelles missions avez-vous menées concrètement ?",
-     "Ex. : En stage chez un assureur, j'ai nettoyé des données clients avec pandas, écrit des "
-     "requêtes SQL et construit un tableau de bord Power BI pour suivre les résiliations."),
-    ("projet", "Votre projet le plus marquant",
-     "Le problème, les données, la méthode, les outils et le résultat obtenu.",
-     "Ex. : J'ai entraîné un modèle CamemBERT pour classer des tickets clients (F1 de 0,87), "
-     "puis je l'ai exposé dans une API FastAPI conteneurisée avec Docker."),
-    ("poste_vise", "Le poste et les missions que vous visez",
-     "Ce que vous voulez faire au quotidien, et ce que vous préférez éviter.",
-     "Ex. : Je veux concevoir et améliorer des modèles de langage en équipe R&D ; "
-     "je préfère éviter le reporting répétitif."),
-]
+# Exemple de réalisation affiché selon le premier domaine choisi
+EXEMPLES_PROJET = {
+    DOMAINE_DATA: "Ex. : J'ai fine-tuné CamemBERT pour classer des tickets clients (F1 de 0,87), "
+                  "puis je l'ai exposé dans une API conteneurisée avec Docker.",
+    "Commerce et vente": "Ex. : J'ai prospecté et signé 12 nouveaux comptes PME en six mois en "
+                         "structurant mon pipeline dans HubSpot.",
+    "Marketing": "Ex. : J'ai lancé une campagne Google Ads et une séquence d'e-mails qui ont doublé "
+                 "le nombre de leads qualifiés en un trimestre.",
+    "Communication": "Ex. : J'ai refondu la ligne éditoriale LinkedIn de mon association et fait "
+                     "passer l'audience de 800 à 5 000 abonnés.",
+    "Design et création": "Ex. : J'ai mené des entretiens utilisateurs puis redessiné sur Figma le "
+                          "parcours d'inscription d'une app, réduisant les abandons de 30 %.",
+    "Finance et comptabilité": "Ex. : J'ai automatisé le reporting mensuel des coûts sous Excel et "
+                               "Power BI, et réduit la clôture de trois jours.",
+    "Ressources humaines": "Ex. : J'ai piloté le recrutement de dix alternants : fiches de poste, "
+                           "sourcing, entretiens et intégration.",
+    "Juridique et conformité": "Ex. : J'ai rédigé les conditions générales d'une start-up et mené sa "
+                               "mise en conformité RGPD.",
+    "Supply chain, production et qualité": "Ex. : J'ai réorganisé les flux d'un entrepôt avec une "
+                                           "démarche Lean et réduit les délais de préparation de 20 %.",
+    "Informatique et cybersécurité": "Ex. : J'ai développé une application web React / Node.js "
+                                     "avec authentification, tests et déploiement continu.",
+    "Conseil et transformation": "Ex. : J'ai cartographié les processus d'un service client et "
+                                 "piloté le déploiement d'un nouvel outil auprès de 40 personnes.",
+}
 
-# Questions guidées : une par famille de métiers du référentiel,
-# avec une relance libre qui n'apparaît que si la réponse est « Oui ».
-QUESTIONS_GUIDEES = [
-    ("modelisation", "Avez-vous déjà entraîné et évalué un modèle de machine learning ?",
-     "Quel modèle, pour prédire quoi, évalué avec quelles métriques ?"),
-    ("texte_image", "Avez-vous déjà travaillé sur du texte ou des images (NLP, vision) ?",
-     "Quel problème, quelles données, quels modèles ?"),
-    ("pipeline", "Avez-vous déjà construit un pipeline ou un entrepôt de données ?",
-     "Quelles sources, quels volumes, quels outils (ETL, Spark, Airflow…) ?"),
-    ("production", "Avez-vous déjà mis un modèle ou un traitement en production ?",
-     "Comment : API, conteneurs, cloud, CI/CD, monitoring… ?"),
-    ("restitution", "Avez-vous déjà présenté des analyses à des équipes métier ?",
-     "Sous quelle forme : tableau de bord, rapport, présentation… ?"),
-    ("pilotage", "Avez-vous déjà piloté un projet ou coordonné une équipe ?",
-     "Quel projet, combien de personnes, quel était votre rôle ?"),
+ETAPES = [
+    ("Faisons connaissance", "Quelques questions rapides pour adapter la suite à votre profil."),
+    ("Votre parcours", "L'étape la plus importante : décrivez des tâches concrètes, des méthodes "
+                       "et des outils, comme vous le raconteriez en entretien."),
+    ("Ce que vous avez déjà fait", "Ces questions sont choisies d'après les métiers qui vous attirent. "
+                                   "Oui ou Non, puis une phrase si oui."),
+    ("Votre niveau", "Nous avons proposé un niveau d'après vos réponses : ajustez-le si besoin."),
+    ("Vos outils", "Cochez ceux que vous avez utilisés en situation réelle."),
+    ("Tout est bon ?", "Relisez vos réponses avant de les envoyer."),
 ]
 
 
 # --------------------------------------------------------------------------
-# Données et stockage
+# Référentiel (data/competences.csv et data/metiers.csv)
 # --------------------------------------------------------------------------
 @st.cache_data
 def charger_referentiel():
     comp = pd.read_csv(COMPETENCES_CSV, sep=";", encoding="utf-8-sig")
-    metiers = pd.read_csv(METIERS_CSV, sep=";", encoding="utf-8-sig")
-    blocs = comp.drop_duplicates("BlockID").sort_values("BlockID")["BlockName"].tolist()
-    return blocs, metiers["JobTitle"].tolist()
+    met = pd.read_csv(METIERS_CSV, sep=";", encoding="utf-8-sig")
+
+    blocs = dict(comp.drop_duplicates("BlockID").sort_values("BlockID")[["BlockID", "BlockName"]].values)
+    competences = {r.CompetencyID: {"texte": r.Competency, "bloc": r.BlockID} for r in comp.itertuples()}
+
+    def domaine_du_bloc(bid):
+        return DOMAINE_DATA if bid in BLOCS_DATA else blocs[bid]
+
+    metiers = {}  # titre -> {"domaine", "coeur": [CompetencyID de poids 2]}
+    for r in met.itertuples():
+        coeur = [x.split(":")[0] for x in r.RequiredCompetencies.split("|") if x.endswith(":2")]
+        blocs_coeur = Counter(competences[c]["bloc"] for c in coeur if competences[c]["bloc"] != BLOC_TRANSVERSE)
+        bloc_principal = blocs_coeur.most_common(1)[0][0] if blocs_coeur else BLOC_TRANSVERSE
+        metiers[r.JobTitle] = {"domaine": domaine_du_bloc(bloc_principal), "coeur": coeur}
+
+    domaines = list(dict.fromkeys(m["domaine"] for m in metiers.values()))
+    return blocs, competences, metiers, domaines
+
+
+BLOCS, COMPETENCES, METIERS, DOMAINES = charger_referentiel()
 
 
 def sauvegarder(reponse: dict):
     """Ajoute la réponse au CSV (une ligne par personne) et au JSON (liste)."""
     os.makedirs(DATA_DIR, exist_ok=True)
-
     ligne = {k: json.dumps(v, ensure_ascii=False) if isinstance(v, (list, dict)) else v
              for k, v in reponse.items()}
-    pd.DataFrame([ligne]).to_csv(
-        REPONSES_CSV, mode="a", index=False,
-        header=not os.path.exists(REPONSES_CSV), encoding="utf-8",
-    )
-
+    pd.DataFrame([ligne]).to_csv(REPONSES_CSV, mode="a", index=False,
+                                 header=not os.path.exists(REPONSES_CSV), encoding="utf-8")
     toutes = []
     if os.path.exists(REPONSES_JSON):
         with open(REPONSES_JSON, encoding="utf-8") as f:
@@ -92,8 +138,142 @@ def sauvegarder(reponse: dict):
         json.dump(toutes, f, ensure_ascii=False, indent=2)
 
 
-def nb_mots(*textes: str) -> int:
-    return sum(len(t.split()) for t in textes if t)
+# --------------------------------------------------------------------------
+# État du questionnaire
+# --------------------------------------------------------------------------
+# Les réponses vivent dans st.session_state sous des clés « q_… ». Streamlit efface
+# l'état d'un widget qui n'est plus affiché : on le ré-assigne à chaque exécution
+# pour conserver les réponses quand on passe d'une étape à l'autre.
+for _k in [k for k in st.session_state if k.startswith("q_")]:
+    st.session_state[_k] = st.session_state[_k]
+
+for _k, _v in {"q_nom": "", "q_formation": "", "q_situation": None, "q_xp": None,
+               "q_domaines": [], "q_metiers": [], "q_experience": "", "q_projet": "",
+               "q_poste_vise": "", "q_autres_outils": ""}.items():
+    st.session_state.setdefault(_k, _v)
+st.session_state.setdefault("etape", 0)
+
+
+def val(cle: str):
+    return st.session_state.get(f"q_{cle}")
+
+
+def slug(texte: str) -> str:
+    return re.sub(r"\W+", "_", texte.lower()).strip("_")
+
+
+def metiers_cibles() -> list[str]:
+    """Pour chaque domaine choisi : les métiers cochés, ou tout le domaine si aucun n'est coché."""
+    cibles = []
+    for d in val("domaines") or []:
+        du_domaine = [m for m, info in METIERS.items() if info["domaine"] == d]
+        coches = [m for m in val("metiers") or [] if m in du_domaine]
+        cibles += coches or du_domaine
+    return cibles
+
+
+def competences_guidees() -> list[str]:
+    """Compétences clés des métiers ciblés, réparties équitablement entre les domaines choisis."""
+    score = Counter(c for m in metiers_cibles() for c in METIERS[m]["coeur"]
+                    if COMPETENCES[c]["bloc"] != BLOC_TRANSVERSE)
+    par_domaine = defaultdict(list)
+    for c, _ in score.most_common():
+        bid = COMPETENCES[c]["bloc"]
+        par_domaine[DOMAINE_DATA if bid in BLOCS_DATA else BLOCS[bid]].append(c)
+    files = [par_domaine[d] for d in val("domaines") or [] if par_domaine[d]]
+    choisies = []
+    while files and len(choisies) < NB_GUIDEES:  # tourniquet entre domaines
+        for f in list(files):
+            if f and len(choisies) < NB_GUIDEES:
+                choisies.append(f.pop(0))
+            if not f:
+                files.remove(f)
+    return choisies
+
+
+def blocs_likert() -> list[int]:
+    """Blocs les plus présents dans les métiers ciblés, plus le bloc transverse."""
+    score = Counter(COMPETENCES[c]["bloc"] for m in metiers_cibles() for c in METIERS[m]["coeur"])
+    score.pop(BLOC_TRANSVERSE, None)
+    return [b for b, _ in score.most_common(NB_LIKERT)] + [BLOC_TRANSVERSE]
+
+
+def outils_proposes() -> list[str]:
+    outils = [o for d in val("domaines") or [] for o in OUTILS_PAR_DOMAINE.get(d, [])]
+    return list(dict.fromkeys(outils + OUTILS_COMMUNS))
+
+
+def question_guidee(cid: str) -> str:
+    texte = re.sub(r"\s*\([^)]*\)", "", COMPETENCES[cid]["texte"]).strip()
+    return f"Avez-vous déjà eu à {texte[0].lower()}{texte[1:]} ?"
+
+
+def textes_libres() -> list[str]:
+    textes = [val("experience"), val("projet"), val("poste_vise")]
+    textes += [val(f"gd_{c}") for c in competences_guidees() if val(f"g_{c}") == "Oui"]
+    return [t.strip() for t in textes if t and t.strip()]
+
+
+def nb_mots_parcours() -> int:
+    return sum(len((val(c) or "").split()) for c in ("experience", "projet", "poste_vise"))
+
+
+# --- Navigation (callbacks exécutés avant le rendu : pas de double clic) -----
+def erreurs_etape(etape: int) -> list[str]:
+    err = []
+    if etape == 0:
+        if not val("situation"):
+            err.append("Indiquez votre situation actuelle.")
+        if not val("xp"):
+            err.append("Indiquez votre niveau d'expérience.")
+        if not val("domaines"):
+            err.append("Choisissez au moins un domaine qui vous attire.")
+    elif etape == 1 and nb_mots_parcours() < MOTS_MIN:
+        err.append(f"Encore {MOTS_MIN - nb_mots_parcours()} mots environ : détaillez un peu plus votre parcours.")
+    elif etape == 2 and any(not val(f"g_{c}") for c in competences_guidees()):
+        err.append("Répondez à chaque question par Oui ou Non.")
+    return err
+
+
+def aller_a(etape: int):
+    st.session_state.etape = etape
+    st.session_state.erreurs = []
+    st.session_state.scroll = True
+
+
+def suivant():
+    err = erreurs_etape(st.session_state.etape)
+    if err:
+        st.session_state.erreurs = err
+    else:
+        aller_a(st.session_state.etape + 1)
+
+
+def envoyer():
+    reponse = {
+        "id": uuid.uuid4().hex[:8],
+        "date": datetime.now().isoformat(timespec="seconds"),
+        "nom": val("nom"),
+        "formation": val("formation"),
+        "situation": val("situation"),
+        "experience_annees": val("xp"),
+        "domaines": val("domaines"),
+        "metiers_attirants": [m for m in val("metiers") if METIERS[m]["domaine"] in val("domaines")],
+        "experience": val("experience"),
+        "projet": val("projet"),
+        "poste_vise": val("poste_vise"),
+        "guidees": {c: {"competence": COMPETENCES[c]["texte"], "reponse": val(f"g_{c}"),
+                        "detail": (val(f"gd_{c}") or "") if val(f"g_{c}") == "Oui" else ""}
+                    for c in competences_guidees()},
+        "likert": {BLOCS[b]: val(f"lk_{b}") for b in blocs_likert()},
+        "outils": [o for o in outils_proposes() if val(f"out_{slug(o)}")],
+        "autres_outils": val("autres_outils"),
+        "textes_libres": textes_libres(),  # tous les textes, prêts pour SBERT
+    }
+    sauvegarder(reponse)
+    st.session_state.clear()
+    st.session_state.soumis = reponse["id"]
+    st.session_state.scroll = True
 
 
 # --------------------------------------------------------------------------
@@ -101,184 +281,225 @@ def nb_mots(*textes: str) -> int:
 # --------------------------------------------------------------------------
 CSS = """
 <style>
-#MainMenu, footer, [data-testid="stDecoration"] { display: none; }
-.block-container { max-width: 780px; padding-top: 2rem; padding-bottom: 4rem; }
-
-.pia-hero {
-  background: linear-gradient(135deg, #4F46E5 0%, #6D5BF5 55%, #06B6D4 100%);
-  border-radius: 20px; padding: 2.2rem 2rem; color: #fff; margin-bottom: 1.5rem;
-  box-shadow: 0 12px 30px rgba(79, 70, 229, .25);
-}
-.pia-logo { font-size: 1rem; font-weight: 700; letter-spacing: .02em; opacity: .95; }
-.pia-logo span { background: #fff; color: #4F46E5; border-radius: 6px; padding: 0 .35rem; margin-left: .1rem; }
-.pia-hero h1 { color: #fff; font-size: 1.9rem; line-height: 1.2; margin: .8rem 0 .5rem; padding: 0; }
-.pia-hero p { margin: 0; opacity: .92; font-size: 1rem; }
-.pia-steps { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: 1.2rem; }
-.pia-steps div { background: rgba(255,255,255,.16); border-radius: 999px; padding: .25rem .8rem; font-size: .82rem; }
-
-.pia-section { display: flex; align-items: center; gap: .7rem; margin: .2rem 0 .3rem; }
-.pia-num {
-  flex: none; width: 2rem; height: 2rem; border-radius: 10px; background: #EEF0FF; color: #4F46E5;
-  font-weight: 700; display: flex; align-items: center; justify-content: center;
-}
-.pia-section h3 { margin: 0; padding: 0; font-size: 1.2rem; }
-.pia-sub { color: #5B5876; font-size: .92rem; margin: 0 0 .8rem 2.7rem; }
-
-[data-testid="stVerticalBlockBorderWrapper"] {
-  background: #fff; border-radius: 16px !important; border-color: #E6E8F2 !important;
-  box-shadow: 0 2px 10px rgba(30, 27, 58, .04);
-}
-.pia-q { font-weight: 600; margin: .6rem 0 .1rem; }
-.pia-hint { color: #6B6888; font-size: .85rem; margin-bottom: .35rem; }
-.pia-footer { text-align: center; color: #8A87A3; font-size: .8rem; margin-top: 2rem; }
-.pia-merci { text-align: center; padding: 2rem 1rem; }
-.pia-merci h2 { color: #4F46E5; }
+#MainMenu, footer, header, [data-testid="stDecoration"] { display: none !important; }
+.block-container { max-width: 680px; padding-top: 2.2rem; padding-bottom: 3rem; }
+.pia-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: .9rem; }
+.pia-logo { font-weight: 800; font-size: 1.15rem; color: #1E1B3A; letter-spacing: -.01em; }
+.pia-logo b { color: #4F46E5; }
+.pia-count { color: #8A87A3; font-size: .85rem; }
+.pia-prog { display: flex; gap: 6px; margin-bottom: 2rem; }
+.pia-prog span { flex: 1; height: 5px; border-radius: 99px; background: #E4E6F1; transition: background .3s; }
+.pia-prog span.done { background: #A5A0F5; }
+.pia-prog span.on { background: #4F46E5; }
+.pia-title { font-size: 1.75rem; font-weight: 700; color: #1E1B3A; margin: 0 0 .35rem; line-height: 1.25; }
+.pia-sub { color: #6B6888; margin: 0 0 1.4rem; }
+.pia-q { font-weight: 600; color: #1E1B3A; margin: 1.2rem 0 .15rem; }
+.pia-hint { color: #8A87A3; font-size: .87rem; margin-bottom: .4rem; }
+.pia-tag { display: inline-block; background: #EEF0FF; color: #4F46E5; font-size: .72rem; font-weight: 600;
+           border-radius: 99px; padding: .05rem .55rem; margin-left: .4rem; vertical-align: middle; }
+.pia-note { background: #F1F0FF; border-radius: 12px; padding: .7rem .9rem; color: #4A4570; font-size: .9rem;
+            margin-bottom: .6rem; }
+.pia-recap { border-top: 1px solid #ECEEF5; padding: .8rem 0; }
+.pia-recap h4 { font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: #8A87A3;
+                margin: 0 0 .3rem; padding: 0; }
+.pia-recap p { margin: 0; color: #1E1B3A; }
+.pia-merci { text-align: center; padding: 3rem 0 1rem; }
+.pia-merci .rond { width: 64px; height: 64px; border-radius: 50%; background: #EEF0FF; color: #4F46E5;
+                   font-size: 2rem; display: flex; align-items: center; justify-content: center; margin: 0 auto 1rem; }
+div[data-testid="stTextArea"] textarea { border-radius: 12px; }
+.stButton button { border-radius: 12px; padding: .55rem 1rem; font-weight: 600; }
 </style>
 """
 
+SCRIPT_HAUT_DE_PAGE = """<script>
+for (const s of ['[data-testid="stMain"]', '[data-testid="stAppViewContainer"]', 'section.main']) {
+  const e = document.querySelector(s); if (e) e.scrollTo({top: 0, behavior: 'smooth'});
+}
+window.scrollTo({top: 0, behavior: 'smooth'});
+</script>"""
 
-def section(numero: int, titre: str, sous_titre: str):
+
+def entete(etape: int):
+    barres = "".join(f'<span class="{"on" if i == etape else "done" if i < etape else ""}"></span>'
+                     for i in range(len(ETAPES)))
+    titre, sous_titre = ETAPES[etape]
+    if etape == 1 and val("nom").strip():
+        titre = f"{html.escape(val('nom').strip())}, parlons de votre parcours"
     st.markdown(
-        f'<div class="pia-section"><div class="pia-num">{numero}</div><h3>{titre}</h3></div>'
-        f'<p class="pia-sub">{sous_titre}</p>',
+        f'<div class="pia-top"><div class="pia-logo">Profil<b>IA</b></div>'
+        f'<div class="pia-count">Étape {etape + 1} sur {len(ETAPES)}</div></div>'
+        f'<div class="pia-prog">{barres}</div>'
+        f'<div class="pia-title">{titre}</div><p class="pia-sub">{sous_titre}</p>',
         unsafe_allow_html=True,
     )
 
 
-def libelle(titre: str, conseil: str = ""):
-    html = f'<div class="pia-q">{titre}</div>'
-    if conseil:
-        html += f'<div class="pia-hint">{conseil}</div>'
-    st.markdown(html, unsafe_allow_html=True)
+def question(titre: str, conseil: str = "", tag: str = ""):
+    tag_html = f'<span class="pia-tag">{tag}</span>' if tag else ""
+    hint = f'<div class="pia-hint">{conseil}</div>' if conseil else ""
+    st.markdown(f'<div class="pia-q">{titre}{tag_html}</div>{hint}', unsafe_allow_html=True)
+
+
+# --------------------------------------------------------------------------
+# Étapes
+# --------------------------------------------------------------------------
+def etape_profil():
+    c1, c2 = st.columns(2)
+    c1.text_input("Prénom", placeholder="Facultatif", key="q_nom")
+    c2.text_input("Formation", placeholder="Ex. : Master 2 NLP, BTS NDRC…", key="q_formation")
+    question("Vous êtes actuellement…")
+    st.segmented_control("Situation", ["Étudiant·e", "En poste", "En recherche", "En reconversion"],
+                         key="q_situation", label_visibility="collapsed")
+    question("Votre expérience professionnelle", "Stages, alternance et jobs compris.")
+    st.segmented_control("Expérience", ["Aucune", "< 1 an", "1 à 3 ans", "3 à 5 ans", "> 5 ans"],
+                         key="q_xp", label_visibility="collapsed")
+    question("Quels domaines vous attirent ?", "Plusieurs choix possibles.")
+    st.pills("Domaines", DOMAINES, selection_mode="multi", key="q_domaines", label_visibility="collapsed")
+
+    if val("domaines"):  # les métiers n'apparaissent qu'une fois les domaines choisis
+        proposes = [m for m, info in METIERS.items() if info["domaine"] in val("domaines")]
+        # on retire les métiers d'un domaine désélectionné
+        st.session_state.q_metiers = [m for m in val("metiers") if m in proposes]
+        question("Des métiers en particulier ?",
+                 "Facultatif : laissez vide si vous hésitez, nous couvrirons tout le domaine.")
+        st.pills("Métiers", proposes, selection_mode="multi", key="q_metiers", label_visibility="collapsed")
+
+
+def etape_parcours():
+    if val("situation") == "En reconversion":
+        titre, conseil = ("Votre métier actuel ou précédent",
+                          "Vos missions, vos responsabilités, et ce qui pourrait vous servir dans votre futur métier.")
+    elif val("xp") == "Aucune":
+        titre, conseil = ("Ce que vous avez appris et pratiqué",
+                          "Cours, projets d'école, associations, projets personnels : qu'avez-vous fait concrètement ?")
+    else:
+        titre, conseil = ("Vos expériences professionnelles et académiques",
+                          "Stages, alternance, emplois : quelles missions avez-vous menées concrètement ?")
+    question(titre, conseil)
+    st.text_area(titre, key="q_experience", height=130, label_visibility="collapsed",
+                 placeholder="Ex. : En alternance, je préparais les propositions commerciales, "
+                             "je suivais les clients dans le CRM et j'analysais les ventes sur Excel.")
+
+    question("La réalisation dont vous êtes le plus fier·e",
+             "Le contexte, ce que vous avez fait, avec quels outils, et le résultat obtenu.")
+    st.text_area("Réalisation", key="q_projet", height=130, label_visibility="collapsed",
+                 placeholder=EXEMPLES_PROJET.get(val("domaines")[0], ""))
+
+    metiers = [m for m in val("metiers") if METIERS[m]["domaine"] in val("domaines")]
+    if metiers:
+        noms = ", ".join(metiers[:-1]) + (" ou " if len(metiers) > 1 else "") + metiers[-1]
+        titre = f"Qu'est-ce qui vous attire dans le métier de {noms} ?"
+    else:
+        titre = f"Ce que vous aimeriez faire au quotidien en {' / '.join(val('domaines')).lower()}"
+    question(titre, "Les missions qui vous motivent, celles que vous préférez éviter, le type d'équipe recherché.")
+    st.text_area("Poste visé", key="q_poste_vise", height=110, label_visibility="collapsed",
+                 placeholder="Ex. : J'aime être au contact des gens et convaincre ; je préfère éviter "
+                             "les tâches répétitives derrière un écran.")
+
+    n = nb_mots_parcours()
+    etat = "✓ Parfait" if n >= MOTS_CIBLE else "Bien, encore un peu ?" if n >= MOTS_MIN else "Continuez…"
+    st.progress(min(n / MOTS_CIBLE, 1.0), text=f"{n} mots · {etat}")
+
+
+def etape_guidees():
+    debutant = val("xp") == "Aucune" or val("situation") == "Étudiant·e"
+    if debutant:
+        st.markdown('<div class="pia-note">Les cours, stages, associations et projets personnels comptent aussi.</div>',
+                    unsafe_allow_html=True)
+    for c in competences_guidees():
+        question(question_guidee(c))
+        st.segmented_control(c, ["Oui", "Non"], key=f"q_g_{c}", label_visibility="collapsed")
+        if val(f"g_{c}") == "Oui":
+            st.text_area(c, key=f"q_gd_{c}", height=80, label_visibility="collapsed",
+                         placeholder="En une ou deux phrases : dans quel contexte, et comment ?")
+
+
+def etape_niveaux():
+    guidees = competences_guidees()
+    for i, b in enumerate(blocs_likert()):
+        cle = f"q_lk_{b}"
+        if cle not in st.session_state:  # niveau proposé d'après les questions guidées
+            reponses = [val(f"g_{c}") for c in guidees if COMPETENCES[c]["bloc"] == b]
+            st.session_state[cle] = 3 if "Oui" in reponses else 1 if "Non" in reponses else 2
+        question(BLOCS[b], tag="clé pour vos métiers" if i < 2 else "")
+        st.select_slider(BLOCS[b], options=list(NIVEAUX), key=cle, label_visibility="collapsed",
+                         format_func=lambda n: f"{n} · {NIVEAUX[n]}")
+
+
+def etape_outils():
+    outils = outils_proposes()
+    texte = " ".join(textes_libres())
+    detectes = []
+    for o in outils:
+        cle = f"q_out_{slug(o)}"
+        if cle not in st.session_state:  # pré-cochage d'après les textes libres
+            motif = "|".join(re.escape(v.strip()) for v in o.split("/"))
+            st.session_state[cle] = bool(re.search(rf"\b(?:{motif})\b", texte, re.I))
+            if st.session_state[cle]:
+                detectes.append(o)
+    if detectes or st.session_state.get("outils_detectes"):
+        st.session_state.outils_detectes = True
+        st.markdown('<div class="pia-note">✨ Nous avons pré-coché les outils cités dans vos réponses. '
+                    'Vérifiez et complétez.</div>', unsafe_allow_html=True)
+    colonnes = st.columns(2)
+    for i, o in enumerate(outils):
+        colonnes[i % 2].checkbox(o, key=f"q_out_{slug(o)}")
+    question("Autres outils")
+    st.text_input("Autres outils", key="q_autres_outils", label_visibility="collapsed",
+                  placeholder="Ex. : Zapier, Shopify, Qonto…")
+
+
+def etape_recap():
+    def ligne(titre: str, contenu: str, etape: int):
+        c1, c2 = st.columns([5, 1], vertical_alignment="center")
+        texte = html.escape(contenu).replace("\n", "<br>") or "—"
+        c1.markdown(f'<div class="pia-recap"><h4>{titre}</h4><p>{texte}</p></div>', unsafe_allow_html=True)
+        c2.button("Modifier", key=f"mod_{slug(titre)}", on_click=aller_a, args=(etape,), type="tertiary")
+
+    metiers = [m for m in val("metiers") if METIERS[m]["domaine"] in val("domaines")]
+    ligne("Profil", " · ".join(x for x in [val("situation"), f"expérience : {val('xp')}", val("formation")] if x), 0)
+    ligne("Domaines et métiers", ", ".join(val("domaines")) + ("\n" + ", ".join(metiers) if metiers else ""), 0)
+    ligne("Parcours", f"{nb_mots_parcours()} mots rédigés", 1)
+    oui = sum(val(f"g_{c}") == "Oui" for c in competences_guidees())
+    ligne("Expériences", f"{oui} expérience(s) confirmée(s) sur {len(competences_guidees())}", 2)
+    ligne("Niveaux", "\n".join(f"{BLOCS[b]} : {NIVEAUX[val(f'lk_{b}')]}" for b in blocs_likert()), 3)
+    outils = [o for o in outils_proposes() if val(f"out_{slug(o)}")]
+    ligne("Outils", ", ".join(outils + ([val("autres_outils")] if val("autres_outils") else [])), 4)
 
 
 # --------------------------------------------------------------------------
 # Page
 # --------------------------------------------------------------------------
-st.set_page_config(page_title="ProfilIA · Questionnaire", page_icon="🧭", layout="centered")
+st.set_page_config(page_title="ProfilIA", page_icon="🧭", layout="centered")
 st.markdown(CSS, unsafe_allow_html=True)
+if st.session_state.pop("scroll", False):
+    st.html(SCRIPT_HAUT_DE_PAGE, unsafe_allow_javascript=True)
 
-st.markdown(
-    """
-    <div class="pia-hero">
-      <div class="pia-logo">Profil<span>IA</span></div>
-      <h1>Quel métier de la data et de l'IA vous correspond ?</h1>
-      <p>Racontez votre parcours avec vos propres mots : ProfilIA analyse vos réponses
-         pour vous orienter vers les métiers qui vous ressemblent.</p>
-      <div class="pia-steps"><div>⏱ 10 minutes</div><div>5 étapes</div><div>🔒 Réponses anonymisables</div></div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
-blocs, metiers = charger_referentiel()
-
-# --- Écran de remerciement après envoi ---------------------------------------
 if st.session_state.get("soumis"):
-    with st.container(border=True):
-        st.markdown(
-            '<div class="pia-merci"><h2>Merci, vos réponses sont enregistrées ✅</h2>'
-            f'<p>Référence de votre questionnaire : <b>{st.session_state["soumis"]}</b></p></div>',
-            unsafe_allow_html=True,
-        )
-        if st.button("Remplir un nouveau questionnaire", use_container_width=True):
-            st.session_state.clear()
-            st.rerun()
+    st.markdown(
+        '<div class="pia-top"><div class="pia-logo">Profil<b>IA</b></div></div>'
+        '<div class="pia-merci"><div class="rond">✓</div>'
+        '<div class="pia-title">Merci, c\'est envoyé !</div>'
+        f'<p class="pia-sub">Vos réponses sont enregistrées. Référence : <b>{st.session_state.soumis}</b></p></div>',
+        unsafe_allow_html=True,
+    )
+    if st.button("Remplir un nouveau questionnaire", use_container_width=True):
+        st.session_state.clear()
+        st.rerun()
     st.stop()
 
-# --- 1. Profil -----------------------------------------------------------------
-with st.container(border=True):
-    section(1, "Votre profil", "Quelques informations pour situer votre parcours.")
-    c1, c2 = st.columns(2)
-    nom = c1.text_input("Prénom ou pseudo", placeholder="Facultatif")
-    formation = c2.text_input("Formation", placeholder="Ex. : Master 2 NLP")
-    situation = st.segmented_control(
-        "Vous êtes actuellement", ["Étudiant·e", "En poste", "En recherche", "En reconversion"],
-        default="Étudiant·e",
-    )
-    experience_annees = st.segmented_control(
-        "Expérience en data / IA (stages et alternance compris)",
-        ["Aucune", "< 1 an", "1 à 3 ans", "3 à 5 ans", "> 5 ans"], default="Aucune",
-    )
-    metiers_attirants = st.pills(
-        "Des métiers vous attirent déjà ? (facultatif)", metiers, selection_mode="multi",
-    )
+etape = st.session_state.etape
+entete(etape)
+[etape_profil, etape_parcours, etape_guidees, etape_niveaux, etape_outils, etape_recap][etape]()
 
-# --- 2. Parcours (texte libre) -----------------------------------------------------
-textes = {}
-with st.container(border=True):
-    section(2, "Votre parcours, en quelques phrases",
-            "C'est la partie la plus importante : soyez concret·e (tâches, méthodes, outils, résultats).")
-    for cle, titre, conseil, exemple in QUESTIONS_OUVERTES:
-        libelle(titre, conseil)
-        textes[cle] = st.text_area(titre, placeholder=exemple, height=120,
-                                   key=f"txt_{cle}", label_visibility="collapsed")
-
-    total = nb_mots(*textes.values())
-    st.progress(min(total / MOTS_CIBLE, 1.0),
-                text=f"{total} mots · minimum {MOTS_MIN}, idéalement {MOTS_CIBLE} ou plus")
-
-# --- 3. Questions guidées ----------------------------------------------------------
-guidees = {}
-with st.container(border=True):
-    section(3, "Vos expériences en pratique",
-            "Répondez Oui ou Non. Si oui, une phrase ou deux suffisent.")
-    for cle, question, relance in QUESTIONS_GUIDEES:
-        choix = st.segmented_control(question, ["Oui", "Non"], key=f"g_{cle}")
-        detail = ""
-        if choix == "Oui":
-            detail = st.text_input(relance, key=f"gd_{cle}", placeholder=relance,
-                                   label_visibility="collapsed")
-        guidees[cle] = {"reponse": choix or "", "detail": detail}
-
-# --- 4. Auto-évaluation (Likert) ---------------------------------------------------
-with st.container(border=True):
-    section(4, "Votre niveau par domaine", "Évaluez-vous honnêtement, de 1 (débutant) à 5 (expert).")
-    likert = {}
-    for bloc in blocs:
-        likert[bloc] = st.select_slider(
-            bloc, options=list(NIVEAUX), value=3, format_func=lambda n: f"{n} · {NIVEAUX[n]}",
-            key=f"lk_{bloc}",
-        )
-
-# --- 5. Outils (cases à cocher) ----------------------------------------------------
-with st.container(border=True):
-    section(5, "Vos outils", "Cochez ceux que vous avez déjà utilisés sur un vrai projet.")
-    colonnes = st.columns(4)
-    outils = [o for i, o in enumerate(OUTILS)
-              if colonnes[i % 4].checkbox(o, key=f"out_{o}")]
-    autres_outils = st.text_input("Autres outils", placeholder="Ex. : FastAPI, Snowflake, LangChain…")
-
-# --- Envoi ---------------------------------------------------------------------------
 st.write("")
-if st.button("Envoyer mes réponses", type="primary", use_container_width=True):
-    erreurs = []
-    if total < MOTS_MIN:
-        erreurs.append(f"Développez un peu votre parcours (section 2) : {total}/{MOTS_MIN} mots.")
-    manquantes = [q for (cle, q, _) in QUESTIONS_GUIDEES if not guidees[cle]["reponse"]]
-    if manquantes:
-        erreurs.append(f"Répondez aux {len(manquantes)} question(s) guidée(s) restante(s) (section 3).")
+for e in st.session_state.get("erreurs", []):
+    st.warning(e)
 
-    if erreurs:
-        for e in erreurs:
-            st.error(e)
-    else:
-        reponse = {
-            "id": uuid.uuid4().hex[:8],
-            "date": datetime.now().isoformat(timespec="seconds"),
-            "nom": nom,
-            "formation": formation,
-            "situation": situation,
-            "experience_annees": experience_annees,
-            "metiers_attirants": metiers_attirants,
-            **textes,
-            "guidees": guidees,
-            "likert": likert,
-            "outils": outils,
-            "autres_outils": autres_outils,
-        }
-        sauvegarder(reponse)
-        st.session_state["soumis"] = reponse["id"]
-        st.rerun()
-
-st.markdown('<div class="pia-footer">ProfilIA · Projet NLP M2</div>', unsafe_allow_html=True)
+gauche, droite = st.columns(2)
+if etape > 0:
+    gauche.button("← Retour", on_click=aller_a, args=(etape - 1,), use_container_width=True)
+if etape < len(ETAPES) - 1:
+    droite.button("Continuer →", on_click=suivant, type="primary", use_container_width=True)
+else:
+    droite.button("Envoyer mes réponses", on_click=envoyer, type="primary", use_container_width=True)
