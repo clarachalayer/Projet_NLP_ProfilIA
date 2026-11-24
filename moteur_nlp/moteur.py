@@ -188,7 +188,10 @@ class MoteurSBERT(MoteurBase):
     def _modele_st(self):
         if self._modele is None:
             from sentence_transformers import SentenceTransformer  # import différé : lourd
-            self._modele = SentenceTransformer(self.modele_nom)
+            # token=False : le modèle est public. Sans cela, un token Hugging Face
+            # expiré enregistré sur la machine fait échouer le téléchargement du
+            # tokenizer (erreur trompeuse « Unrecognized processing class »).
+            self._modele = SentenceTransformer(self.modele_nom, token=False)
         return self._modele
 
     def encoder(self, textes: list[str]) -> np.ndarray:

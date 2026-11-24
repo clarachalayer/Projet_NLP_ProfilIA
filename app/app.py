@@ -27,6 +27,7 @@ sys.path.insert(0, BASE_DIR)  # streamlit n'ajoute que app/ au chemin d'import
 
 from moteur_nlp.moteur import MoteurSBERT, charger_competences, charger_metiers  # noqa: E402
 from scoring.scoring import scorer_competences, scorer_metiers  # noqa: E402
+from import_profil import analyser_profil, lire_pdf  # noqa: E402  (app/import_profil.py)
 
 DATA_DIR = os.path.join(BASE_DIR, "data")
 COMPETENCES_CSV = os.path.join(DATA_DIR, "competences.csv")
@@ -128,6 +129,30 @@ def charger_referentiel():
 BLOCS, COMPETENCES, METIERS, DOMAINES = charger_referentiel()
 
 
+@st.cache_data
+def mots_cles_par_domaine() -> dict[str, list[str]]:
+    """Mots-clés du référentiel regroupés par domaine (pour deviner les domaines d'un profil importé)."""
+    comp = pd.read_csv(COMPETENCES_CSV, sep=";", encoding="utf-8-sig")
+    res = defaultdict(set)
+    for r in comp.itertuples():
+        if r.BlockID != BLOC_TRANSVERSE:
+            domaine = DOMAINE_DATA if r.BlockID in BLOCS_DATA else BLOCS[r.BlockID]
+            res[domaine].update(k.strip().lower() for k in str(r.Keywords).split(",") if len(k.strip()) > 2)
+    return {d: sorted(v) for d, v in res.items()}
+
+
+def charger_reponses() -> list[dict]:
+    if not os.path.exists(REPONSES_JSON):
+        return []
+    with open(REPONSES_JSON, encoding="utf-8") as f:
+        return json.load(f)
+
+
+# Mode test (http://localhost:8501/?dev=1) : permet de recharger une réponse enregistrée.
+# Désactivé par défaut car il affiche les réponses des autres personnes.
+MODE_DEV = st.query_params.get("dev") == "1"
+
+
 @st.cache_resource(show_spinner=False)
 def charger_moteur():
     return MoteurSBERT(charger_competences(COMPETENCES_CSV), charger_metiers(METIERS_CSV),
@@ -159,9 +184,10 @@ def sauvegarder(reponse: dict):
 for _k in [k for k in st.session_state if k.startswith("q_")]:
     st.session_state[_k] = st.session_state[_k]
 
-for _k, _v in {"q_nom": "", "q_formation": "", "q_situation": None, "q_xp": None,
-               "q_domaines": [], "q_metiers": [], "q_experience": "", "q_projet": "",
-               "q_poste_vise": "", "q_autres_outils": ""}.items():
+DEFAUTS = {"q_nom": "", "q_formation": "", "q_situation": None, "q_xp": None,
+           "q_domaines": [], "q_metiers": [], "q_experience": "", "q_projet": "",
+           "q_poste_vise": "", "q_autres_outils": ""}
+for _k, _v in DEFAUTS.items():
     st.session_state.setdefault(_k, _v)
 st.session_state.setdefault("etape", 0)
 
@@ -259,6 +285,76 @@ def suivant():
         st.session_state.erreurs = err
     else:
         aller_a(st.session_state.etape + 1)
+
+
+def reinitialiser_outils():
+    """Relance la détection automatique des outils à l'étape 5."""
+    for k in [k for k in st.session_state if k.startswith("q_out_")]:
+        del st.session_state[k]
+    st.session_state.pop("outils_detectes", None)
+
+
+CHAMPS_IMPORT = {"formation": "formation", "situation": "situation", "xp": "expérience",
+                 "domaines": "domaines", "experience": "parcours", "projet": "réalisation"}
+
+
+def importer_linkedin():
+    texte = st.session_state.get("import_texte") or ""
+    fichier = st.session_state.get("import_pdf")
+    if fichier is not None:
+        try:
+            texte = lire_pdf(fichier) + "\n" + texte
+        except ImportError:
+            st.session_state.import_msg = (
+                "warning", "La lecture des PDF nécessite pypdf (`pip install pypdf`). "
+                           "En attendant, collez le texte de votre profil dans le champ ci-dessus.")
+            return
+        except Exception:
+            st.session_state.import_msg = ("warning", "Ce PDF est illisible. Collez plutôt le texte du profil.")
+            return
+    if not texte.strip():
+        st.session_state.import_msg = ("warning", "Ajoutez votre PDF LinkedIn ou collez le texte de votre profil.")
+        return
+
+    profil = analyser_profil(texte, mots_cles_par_domaine())
+    remplis = [nom for champ, nom in CHAMPS_IMPORT.items() if champ in profil]
+    for champ in CHAMPS_IMPORT:
+        if champ in profil:
+            st.session_state[f"q_{champ}"] = profil[champ]
+    st.session_state.competences_linkedin = profil.get("competences_linkedin", "")
+    reinitialiser_outils()
+    if remplis:
+        st.session_state.import_msg = ("success", f"Pré-rempli : {', '.join(remplis)}. Vérifiez et complétez.")
+    else:
+        st.session_state.import_msg = ("warning", "Aucune section LinkedIn reconnue (Expérience, Formation…).")
+
+
+def reprendre_reponse(aller_au_recap: bool):
+    """Mode test : recharge une réponse de data/reponses.json dans le questionnaire."""
+    r = next(x for x in charger_reponses() if x["id"] == st.session_state.dev_reponse)
+    for k in [k for k in st.session_state if k.startswith("q_")]:
+        del st.session_state[k]
+    st.session_state.pop("outils_detectes", None)
+
+    champs = {"nom": "nom", "formation": "formation", "situation": "situation", "xp": "experience_annees",
+              "domaines": "domaines", "metiers": "metiers_attirants", "experience": "experience",
+              "projet": "projet", "poste_vise": "poste_vise", "autres_outils": "autres_outils"}
+    for champ, cle in champs.items():
+        st.session_state[f"q_{champ}"] = r.get(cle) or DEFAUTS[f"q_{champ}"]
+    for cid, g in (r.get("guidees") or {}).items():
+        if g.get("reponse") in ("Oui", "Non"):
+            st.session_state[f"q_g_{cid}"] = g["reponse"]
+            st.session_state[f"q_gd_{cid}"] = g.get("detail") or ""
+    bloc_de = {nom: bid for bid, nom in BLOCS.items()}
+    for nom, niveau in (r.get("likert") or {}).items():
+        if nom in bloc_de and niveau in NIVEAUX:
+            st.session_state[f"q_lk_{bloc_de[nom]}"] = niveau
+    for o in outils_proposes():
+        st.session_state[f"q_out_{slug(o)}"] = o in (r.get("outils") or [])
+    st.session_state.outils_detectes = True
+
+    aller_a(len(ETAPES) - 1 if aller_au_recap else 0)
+    st.session_state.import_msg = ("success", f"Réponse {r['id']} rechargée.")
 
 
 def envoyer():
@@ -368,7 +464,35 @@ def question(titre: str, conseil: str = "", tag: str = ""):
 # --------------------------------------------------------------------------
 # Étapes
 # --------------------------------------------------------------------------
+def bloc_import():
+    with st.expander("Gagner du temps : importer mon profil LinkedIn", icon=":material/bolt:"):
+        st.caption("Sur LinkedIn, ouvrez votre profil puis « Plus » → « Enregistrer au format PDF ». "
+                   "Vous pouvez aussi copier-coller le texte de votre profil.")
+        st.file_uploader("PDF LinkedIn", type="pdf", key="import_pdf")
+        st.text_area("Ou collez le texte de votre profil", key="import_texte", height=110,
+                     placeholder="Expérience\nProduct Owner IA · Entreprise\nsept. 2024 - Présent (1 an 3 mois)\n…")
+        st.button("Pré-remplir le questionnaire", on_click=importer_linkedin, icon=":material/download:")
+
+    if MODE_DEV and (reponses := charger_reponses()):
+        with st.container(border=True):
+            st.caption("Mode test : recharger une réponse enregistrée")
+            st.selectbox(
+                "Réponse enregistrée", [r["id"] for r in reversed(reponses)], key="dev_reponse",
+                label_visibility="collapsed",
+                format_func=lambda rid: next(f"{r['id']} · {r.get('nom') or 'anonyme'} · {r['date']}"
+                                             for r in reponses if r["id"] == rid),
+            )
+            c1, c2 = st.columns(2)
+            c1.button("Remplir le questionnaire", on_click=reprendre_reponse, args=(False,), key="dev_remplir")
+            c2.button("Remplir et aller au récap", on_click=reprendre_reponse, args=(True,), key="dev_recap",
+                      type="primary")
+
+    if msg := st.session_state.pop("import_msg", None):
+        (st.success if msg[0] == "success" else st.warning)(msg[1])
+
+
 def etape_profil():
+    bloc_import()
     c1, c2 = st.columns(2)
     c1.text_input("Prénom", placeholder="Facultatif", key="q_nom")
     c2.text_input("Formation", placeholder="Ex. : Master 2 NLP, BTS NDRC…", key="q_formation")
@@ -453,7 +577,7 @@ def etape_niveaux():
 
 def etape_outils():
     outils = outils_proposes()
-    texte = " ".join(textes_libres())
+    texte = " ".join(textes_libres()) + " " + st.session_state.get("competences_linkedin", "")
     detectes = []
     for o in outils:
         cle = f"q_out_{slug(o)}"
