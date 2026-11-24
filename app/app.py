@@ -6,7 +6,7 @@ Chaque étape s'adapte aux réponses précédentes :
   3. Expériences -> questions guidées générées à partir des compétences clés de ces métiers
   4. Niveaux     -> Likert sur les seuls blocs utiles, pré-réglé d'après l'étape 3
   5. Outils      -> outils des domaines choisis, pré-cochés d'après les textes libres
-  6. Récap       -> relecture et envoi
+  6. Récap       -> relecture et envoi, puis scoring et affichage des métiers recommandés
 
 Lancement depuis la racine du projet :  streamlit run app/app.py
 """
@@ -14,6 +14,7 @@ import html
 import json
 import os
 import re
+import sys
 import uuid
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -22,6 +23,11 @@ import pandas as pd
 import streamlit as st
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BASE_DIR)  # streamlit n'ajoute que app/ au chemin d'import
+
+from moteur_nlp.moteur import MoteurSBERT, charger_competences, charger_metiers  # noqa: E402
+from scoring.scoring import scorer_competences, scorer_metiers  # noqa: E402
+
 DATA_DIR = os.path.join(BASE_DIR, "data")
 COMPETENCES_CSV = os.path.join(DATA_DIR, "competences.csv")
 METIERS_CSV = os.path.join(DATA_DIR, "metiers.csv")
@@ -120,6 +126,12 @@ def charger_referentiel():
 
 
 BLOCS, COMPETENCES, METIERS, DOMAINES = charger_referentiel()
+
+
+@st.cache_resource(show_spinner=False)
+def charger_moteur():
+    return MoteurSBERT(charger_competences(COMPETENCES_CSV), charger_metiers(METIERS_CSV),
+                       dossier_embeddings=os.path.join(BASE_DIR, "moteur_nlp", "embeddings"))
 
 
 def sauvegarder(reponse: dict):
@@ -270,9 +282,12 @@ def envoyer():
         "autres_outils": val("autres_outils"),
         "textes_libres": textes_libres(),  # tous les textes, prêts pour SBERT
     }
+    cibles = metiers_cibles()
     sauvegarder(reponse)
     st.session_state.clear()
     st.session_state.soumis = reponse["id"]
+    st.session_state.reponse = reponse
+    st.session_state.cibles = cibles
     st.session_state.scroll = True
 
 
@@ -467,6 +482,33 @@ def etape_recap():
     ligne("Outils", ", ".join(outils + ([val("autres_outils")] if val("autres_outils") else [])), 4)
 
 
+def afficher_resultats():
+    if "resultats" not in st.session_state:
+        with st.spinner("Analyse de votre profil…"):
+            moteur = charger_moteur()
+            comp = scorer_competences(moteur, st.session_state.reponse)
+            met = scorer_metiers(moteur, st.session_state.reponse, st.session_state.cibles, comp)
+        st.session_state.resultats = (comp, met)
+    comp, met = st.session_state.resultats
+
+    question("Les métiers qui vous correspondent le mieux")
+    for rang, m in enumerate(met.head(3).itertuples(), start=1):
+        with st.container(border=True):
+            st.markdown(f"**{rang}. {m.JobTitle}**")
+            st.progress(min(m.score, 1.0), text=f"Score : {m.score:.0%} · compétences {m.couverture:.0%}")
+            st.caption(m.Description)
+            if m.acquises:
+                st.markdown("**Vos atouts**")
+                for c in m.acquises[:3]:
+                    st.markdown(f"- {comp.at[c, 'Competency']}")
+                    if comp.at[c, "preuve"]:
+                        st.text(f"« {comp.at[c, 'preuve']} »")
+            if m.manquantes:
+                st.markdown("**À développer**")
+                for c in m.manquantes[:3]:
+                    st.markdown(f"- {comp.at[c, 'Competency']}")
+
+
 # --------------------------------------------------------------------------
 # Page
 # --------------------------------------------------------------------------
@@ -483,6 +525,7 @@ if st.session_state.get("soumis"):
         f'<p class="pia-sub">Vos réponses sont enregistrées. Référence : <b>{st.session_state.soumis}</b></p></div>',
         unsafe_allow_html=True,
     )
+    afficher_resultats()
     if st.button("Remplir un nouveau questionnaire", use_container_width=True):
         st.session_state.clear()
         st.rerun()

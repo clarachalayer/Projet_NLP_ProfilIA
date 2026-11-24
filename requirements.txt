@@ -1,7 +1,7 @@
 sentence-transformers
 pandas
 numpy
-streamlit
+streamlit>=1.52
 plotly
 scikit-learn
 jupyter
