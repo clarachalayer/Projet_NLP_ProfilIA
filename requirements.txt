@@ -4,3 +4,5 @@ numpy
 streamlit
 plotly
 jupyter
+scikit-learn
+scipy
