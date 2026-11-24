@@ -53,3 +53,71 @@ C51;Coordonner une équipe pluridisciplinaire et les parties prenantes;6;Visuali
 C52;Rédiger la documentation et les rapports d'un projet;6;Visualisation, BI et pilotage;documentation, rapport, rédaction
 C53;Veiller à la conformité RGPD et à l'usage éthique des données;6;Visualisation, BI et pilotage;RGPD, éthique, conformité, données personnelles
 C54;Estimer la valeur métier d'un cas d'usage et prioriser les projets;6;Visualisation, BI et pilotage;valeur métier, ROI, priorisation, cas d'usage
+C55;Négocier un accord en défendant ses intérêts tout en préservant la relation;7;Compétences transverses;négociation, argumentation, accord, concessions
+C56;Construire et entretenir une relation de confiance avec les clients;7;Compétences transverses;relation client, écoute, fidélisation, satisfaction
+C57;Prendre la parole en public et animer une présentation convaincante;7;Compétences transverses;prise de parole, présentation, pitch, aisance orale
+C58;Rédiger des documents professionnels clairs et structurés;7;Compétences transverses;rédaction, synthèse, écrit professionnel, compte rendu
+C59;Planifier et piloter un projet transverse (délais, ressources, risques);7;Compétences transverses;gestion de projet, planning, Gantt, jalons, risques
+C60;Manager une équipe : fixer les objectifs, motiver et faire progresser;7;Compétences transverses;management, leadership, objectifs, entretiens annuels
+C61;Construire et suivre un budget;7;Compétences transverses;budget, coûts, prévisionnel, pilotage financier
+C62;Maîtriser Excel et les outils bureautiques (tableaux croisés dynamiques, formules avancées);7;Compétences transverses;Excel, TCD, formules, Office, PowerPoint
+C63;Travailler en anglais à l'écrit et à l'oral dans un contexte professionnel;7;Compétences transverses;anglais, international, TOEIC, communication écrite
+C64;Assurer une veille sur le marché, les tendances et la concurrence;7;Compétences transverses;veille, benchmark, concurrence, étude de marché
+C65;Prospecter de nouveaux clients par téléphone, email et réseaux professionnels;8;Commerce et vente;prospection, cold calling, LinkedIn, social selling
+C66;Mener un entretien de vente, de la découverte du besoin jusqu'à la conclusion;8;Commerce et vente;techniques de vente, découverte, objections, closing
+C67;Suivre les clients, les opportunités et le pipeline commercial dans un CRM;8;Commerce et vente;CRM, Salesforce, HubSpot, pipeline, opportunités
+C68;Gérer et développer un portefeuille de grands comptes;8;Commerce et vente;key account management, grands comptes, plan de compte, upsell
+C69;Construire une offre commerciale et répondre à un appel d'offres;8;Commerce et vente;appel d'offres, proposition commerciale, chiffrage, cahier des charges
+C70;Gérer un point de vente : agencement, réassort et suivi des ventes;8;Commerce et vente;merchandising, retail, réassort, panier moyen
+C71;Sélectionner des fournisseurs et négocier les conditions d'achat;8;Commerce et vente;achats, sourcing, fournisseurs, négociation achats
+C72;Définir une stratégie marketing (cibles, positionnement, plan d'actions);9;Marketing;stratégie marketing, segmentation, persona, mix marketing
+C73;Améliorer le référencement d'un site et piloter des campagnes publicitaires sur les moteurs de recherche;9;Marketing;SEO, SEA, Google Ads, référencement, mots-clés
+C74;Animer et développer la présence d'une marque sur les réseaux sociaux;9;Marketing;réseaux sociaux, LinkedIn, Instagram, TikTok, social media
+C75;Mesurer la performance des actions marketing et du site web;9;Marketing;web analytics, Google Analytics, taux de conversion, ROI
+C76;Positionner un produit sur son marché et préparer son lancement;9;Marketing;marketing produit, positionnement, pricing, go-to-market
+C77;Construire et faire vivre l'identité d'une marque;9;Marketing;branding, identité de marque, plateforme de marque, notoriété
+C78;Concevoir des campagnes d'emailing et des scénarios de marketing automation;9;Marketing;emailing, marketing automation, Brevo, Mailchimp, segmentation
+C79;Élaborer une stratégie et un plan de communication;10;Communication;stratégie de communication, plan de communication, messages clés
+C80;Gérer les relations avec la presse et les médias;10;Communication;relations presse, communiqué de presse, journalistes, retombées
+C81;Rédiger et produire des contenus éditoriaux pour le web et les réseaux sociaux;10;Communication;contenu, copywriting, brand content, ligne éditoriale
+C82;Concevoir et animer la communication interne;10;Communication;communication interne, intranet, newsletter, engagement collaborateurs
+C83;Gérer une communication de crise et protéger la réputation en ligne;10;Communication;communication de crise, e-réputation, bad buzz, modération
+C84;Organiser des événements professionnels (salons, séminaires, lancements);10;Communication;événementiel, salon, séminaire, logistique
+C85;Créer des supports graphiques avec la suite Adobe (Photoshop, Illustrator, InDesign);11;Design et création;design graphique, Photoshop, Illustrator, InDesign, charte graphique
+C86;Étudier les besoins et les usages des utilisateurs (entretiens, tests utilisateurs);11;Design et création;UX research, tests utilisateurs, personas, parcours utilisateur
+C87;Concevoir des maquettes et des prototypes d'interfaces avec Figma;11;Design et création;UI design, Figma, maquettes, prototypage, design system
+C88;Tourner et monter des vidéos (Premiere Pro, After Effects);11;Design et création;montage vidéo, Premiere Pro, After Effects, motion design
+C89;Tenir la comptabilité générale et préparer les clôtures;12;Finance et comptabilité;comptabilité, écritures, bilan, compte de résultat, clôture
+C90;Construire les budgets, analyser les écarts et produire le reporting de gestion;12;Finance et comptabilité;contrôle de gestion, budget, reporting, écarts, forecast
+C91;Analyser des états financiers et valoriser une entreprise ou un projet;12;Finance et comptabilité;analyse financière, valorisation, DCF, ratios, business plan
+C92;Appliquer les règles fiscales et préparer les déclarations;12;Finance et comptabilité;fiscalité, TVA, impôt sur les sociétés, liasse fiscale
+C93;Auditer les comptes et évaluer le contrôle interne;12;Finance et comptabilité;audit, contrôle interne, risques, commissariat aux comptes
+C94;Gérer la trésorerie et les relations bancaires;12;Finance et comptabilité;trésorerie, cash management, prévisions de trésorerie, banques
+C95;Appliquer les normes IFRS et consolider les comptes d'un groupe;12;Finance et comptabilité;IFRS, consolidation, normes comptables, groupe
+C96;Recruter : rédiger les offres, sourcer et évaluer les candidats;13;Ressources humaines;recrutement, sourcing, entretien, ATS, marque employeur
+C97;Appliquer le droit du travail (contrats, durée du travail, ruptures);13;Ressources humaines;droit du travail, contrat de travail, Code du travail, convention collective
+C98;Établir la paie et les déclarations sociales;13;Ressources humaines;paie, DSN, cotisations sociales, bulletin de salaire
+C99;Concevoir et déployer un plan de développement des compétences;13;Ressources humaines;formation, plan de développement des compétences, ingénierie pédagogique
+C100;Gérer les carrières et anticiper les besoins en compétences;13;Ressources humaines;GPEC, gestion des talents, mobilité interne, entretiens professionnels
+C101;Mener le dialogue social avec les représentants du personnel;13;Ressources humaines;relations sociales, CSE, négociation collective, dialogue social
+C102;Rédiger et négocier des contrats commerciaux;14;Juridique et conformité;droit des contrats, CGV, clauses, contrats commerciaux
+C103;Gérer la vie juridique des sociétés (statuts, assemblées, opérations sur le capital);14;Juridique et conformité;droit des sociétés, corporate, statuts, assemblée générale
+C104;Mettre en place un dispositif de conformité réglementaire;14;Juridique et conformité;compliance, conformité, Sapin II, anticorruption, cartographie des risques
+C105;Protéger et défendre les marques, les brevets et les droits d'auteur;14;Juridique et conformité;propriété intellectuelle, marques, brevets, INPI, contrefaçon
+C106;Gérer les stocks et les approvisionnements;15;Supply chain, production et qualité;gestion des stocks, approvisionnement, inventaire, rupture
+C107;Prévoir la demande et planifier la production et les achats;15;Supply chain, production et qualité;planification, S&OP, prévision de la demande, MRP
+C108;Organiser le transport et les flux logistiques;15;Supply chain, production et qualité;logistique, transport, entrepôt, WMS, flux
+C109;Mener des démarches d'amélioration continue (Lean);15;Supply chain, production et qualité;Lean, amélioration continue, Kaizen, 5S, Six Sigma
+C110;Organiser et piloter une activité de production;15;Supply chain, production et qualité;production, ordonnancement, TRS, industrie
+C111;Développer des interfaces web (HTML, CSS, JavaScript, React);16;Informatique et cybersécurité;front-end, JavaScript, React, HTML, CSS
+C112;Développer la partie serveur d'une application et ses API (Java, Node.js, PHP);16;Informatique et cybersécurité;back-end, API REST, Java, Node.js, PHP
+C113;Protéger un système d'information et répondre aux incidents de sécurité;16;Informatique et cybersécurité;cybersécurité, SOC, SIEM, vulnérabilités, réponse à incident
+C114;Administrer des serveurs et des réseaux (Linux, Windows Server);16;Informatique et cybersécurité;administration système, réseau, Linux, Windows Server, sauvegardes
+C115;Assister les utilisateurs et traiter les incidents informatiques;16;Informatique et cybersécurité;support, helpdesk, ITIL, ticketing, GLPI
+C116;Concevoir et exécuter des tests logiciels manuels et automatisés;16;Informatique et cybersécurité;tests, QA, recette, Selenium, tests automatisés
+C117;Accompagner les équipes dans la conduite du changement;17;Conseil et transformation;conduite du changement, transformation, adoption, accompagnement
+C118;Animer des ateliers collaboratifs et faciliter la prise de décision;17;Conseil et transformation;facilitation, ateliers, design thinking, intelligence collective
+C119;Analyser la position stratégique d'une entreprise et formuler des recommandations;17;Conseil et transformation;stratégie, SWOT, analyse concurrentielle, business model
+C120;Cartographier et optimiser les processus métier;17;Conseil et transformation;processus, BPMN, cartographie, optimisation
+C121;Déployer un système de management de la qualité (ISO 9001);15;Supply chain, production et qualité;qualité, ISO 9001, audit qualité, non-conformités
+C122;Faire respecter les règles d'hygiène, de sécurité et d'environnement;15;Supply chain, production et qualité;HSE, sécurité au travail, prévention des risques, environnement
