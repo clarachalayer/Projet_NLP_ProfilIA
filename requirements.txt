@@ -5,3 +5,4 @@ streamlit
 plotly
 scikit-learn
 jupyter
+scipy
