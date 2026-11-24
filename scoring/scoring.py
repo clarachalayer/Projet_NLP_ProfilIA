@@ -77,15 +77,44 @@ def scores_fermes(competences: pd.DataFrame, reponse: dict) -> pd.Series:
     return pd.Series(scores, dtype=float)
 
 
+def textes_competences_reponse(reponse: dict) -> list[str]:
+    """Textes libres qui décrivent des compétences (expérience, réalisation, détails des « Oui »).
+    poste_vise exprime une envie, pas une compétence : il sert seulement à l'affinité métier."""
+    textes = [reponse.get("experience", ""), reponse.get("projet", "")]
+    textes += [g["detail"] for g in (reponse.get("guidees") or {}).values() if g["reponse"] == "Oui"]
+    return textes
+
+
 def scorer_competences(moteur: MoteurBase, reponse: dict) -> pd.DataFrame:
     df = moteur.competences.set_index("CompetencyID")[["Competency", "BlockName"]].copy()
     df["score_ferme"] = scores_fermes(moteur.competences, reponse)
-    # poste_vise exprime une envie, pas une compétence : il sert seulement à l'affinité métier.
-    textes = [reponse.get("experience", ""), reponse.get("projet", "")]
-    textes += [g["detail"] for g in (reponse.get("guidees") or {}).values() if g["reponse"] == "Oui"]
-    df = df.join(scores_ouverts(moteur, textes))
+    df = df.join(scores_ouverts(moteur, textes_competences_reponse(reponse)))
     df["score"] = POIDS_FERME * df["score_ferme"].fillna(0) + POIDS_OUVERT * df["score_ouvert"]
     return df
+
+
+def scores_blocs(comp: pd.DataFrame) -> pd.DataFrame:
+    """Profil par bloc : Sᵢ = moyenne des scores des compétences du bloc i (tous les métiers confondus)."""
+    g = comp.assign(score_ferme=comp["score_ferme"].fillna(0),
+                    acquise=comp["score"] >= SEUIL_ACQUIS).groupby("BlockName", sort=False)
+    return pd.DataFrame({"score": g["score"].mean(), "score_ferme": g["score_ferme"].mean(),
+                         "score_ouvert": g["score_ouvert"].mean(), "nb_acquises": g["acquise"].sum(),
+                         "nb_competences": g.size()}).sort_values("score", ascending=False)
+
+
+def couverture_par_bloc(comp: pd.DataFrame, requis: dict[str, int]) -> tuple[pd.DataFrame, float]:
+    """Couverture d'un métier, bloc par bloc (formule du sujet) :
+        Sᵢ = moyenne pondérée des scores des compétences requises du bloc i
+        Wᵢ = somme des poids (1 = utile, 2 = clé) de ces compétences
+        couverture = Σ Wᵢ·Sᵢ / Σ Wᵢ
+    Un bloc où le métier exige beaucoup de compétences clés pèse donc plus lourd."""
+    poids = pd.Series(requis, dtype=float)
+    df = comp.loc[poids.index, ["BlockName", "score"]].assign(poids=poids)
+    df["pondere"] = df["poids"] * df["score"]
+    blocs = df.groupby("BlockName", sort=False).agg(W=("poids", "sum"), somme=("pondere", "sum"))
+    blocs["S"] = blocs["somme"] / blocs["W"]
+    blocs = blocs[["S", "W"]].sort_values("W", ascending=False)
+    return blocs, float((blocs["W"] * blocs["S"]).sum() / blocs["W"].sum())
 
 
 def affinite_metiers(moteur: MoteurBase, texte: str) -> pd.Series:
@@ -114,7 +143,10 @@ def scorer_metiers(moteur: MoteurBase, reponse: dict, metiers_cibles: list[str] 
             return float((poids * s[colonne].fillna(0)).sum() / (poids.sum() + LISSAGE_K))
 
         interet = 1.0 if m.JobTitle in choisis else 0.5 if m.JobTitle in metiers_cibles else 0.0
+        # couverture = Σ WᵢSᵢ / (Σ Wᵢ + K) : le lissage K évite qu'un métier à 3 compétences
+        # dépasse un métier à 15 compétences sur une seule bonne réponse.
         couverture = moyenne("score")
+        blocs, _ = couverture_par_bloc(comp, requis)
         ordre = poids.sort_values(ascending=False, kind="stable").index
         lignes.append({
             "JobID": m.JobID, "JobTitle": m.JobTitle, "Description": m.Description,
@@ -125,5 +157,6 @@ def scorer_metiers(moteur: MoteurBase, reponse: dict, metiers_cibles: list[str] 
             "acquises": [c for c in s["score"].sort_values(ascending=False, kind="stable").index
                          if s.at[c, "score"] >= SEUIL_ACQUIS],
             "manquantes": [c for c in ordre if s.at[c, "score"] < SEUIL_ACQUIS],
+            "blocs": blocs,  # Sᵢ et Wᵢ par bloc, pour le graphique et l'explication
         })
     return pd.DataFrame(lignes).sort_values("score", ascending=False, ignore_index=True)

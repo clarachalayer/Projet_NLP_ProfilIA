@@ -20,13 +20,17 @@ from collections import Counter, defaultdict
 from datetime import datetime
 
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE_DIR)  # streamlit n'ajoute que app/ au chemin d'import
 
 from moteur_nlp.moteur import MoteurSBERT, charger_competences, charger_metiers  # noqa: E402
-from scoring.scoring import scorer_competences, scorer_metiers  # noqa: E402
+from scoring.explications import expliquer_metier, synthese_profil  # noqa: E402
+from scoring.scoring import (POIDS_AFFINITE, POIDS_COUVERTURE, POIDS_FERME, POIDS_INTERET,  # noqa: E402
+                             POIDS_OUVERT, phrases_affirmatives, scorer_competences,
+                             scorer_metiers, scores_blocs, textes_competences_reponse)
 from import_profil import analyser_profil, lire_pdf  # noqa: E402  (app/import_profil.py)
 
 DATA_DIR = os.path.join(BASE_DIR, "data")
@@ -616,31 +620,180 @@ def etape_recap():
     ligne("Outils", ", ".join(outils + ([val("autres_outils")] if val("autres_outils") else [])), 4)
 
 
+# --------------------------------------------------------------------------
+# Graphiques des résultats (Plotly)
+# --------------------------------------------------------------------------
+# Palette : une seule teinte pour une série unique, trois teintes catégorielles fixes
+# pour les termes du score, et une rampe bleue (clair -> foncé) pour la heatmap.
+BLEU, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
+RAMPE_BLEUE = ["#f4f8fe", "#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]
+ENCRE, ENCRE_2, GRILLE = "#1E1B3A", "#6B6888", "#E4E6F1"
+
+
+def _mise_en_page(fig: go.Figure, hauteur: int) -> go.Figure:
+    fig.update_layout(height=hauteur, margin=dict(l=10, r=10, t=10, b=10), paper_bgcolor="rgba(0,0,0,0)",
+                      plot_bgcolor="rgba(0,0,0,0)", font=dict(color=ENCRE, size=12),
+                      hoverlabel=dict(bgcolor="white", font_color=ENCRE))
+    return fig
+
+
+def _court(texte: str, n: int = 45) -> str:
+    return texte if len(texte) <= n else texte[: n - 1] + "…"
+
+
+def radar_profil(blocs: pd.DataFrame, axes: list[str]) -> go.Figure:
+    """Score Sᵢ de chaque bloc : moyenne des scores de ses compétences."""
+    r = [float(blocs.at[b, "score"]) for b in axes]
+    fig = go.Figure(go.Scatterpolar(
+        r=r + r[:1], theta=axes + axes[:1], fill="toself", fillcolor="rgba(42,120,214,.18)",
+        line=dict(color=BLEU, width=2), marker=dict(size=8, color=BLEU),
+        hovertemplate="%{theta}<br>Score du bloc : %{r:.0%}<extra></extra>"))
+    fig.update_layout(showlegend=False, polar=dict(
+        bgcolor="rgba(0,0,0,0)",
+        radialaxis=dict(range=[0, 1], tickformat=".0%", tickfont=dict(color=ENCRE_2, size=10),
+                        gridcolor=GRILLE, linecolor=GRILLE),
+        angularaxis=dict(gridcolor=GRILLE, linecolor=GRILLE, tickfont=dict(size=11))))
+    fig = _mise_en_page(fig, 380)
+    fig.update_layout(margin=dict(l=70, r=70, t=30, b=30))
+    return fig
+
+
+def barres_metiers(met: pd.DataFrame, n: int = 8) -> go.Figure:
+    """Score final des n premiers métiers, décomposé selon la formule
+    score = 0,75 × couverture + 0,15 × intérêt + 0,10 × affinité."""
+    top = met.head(n).iloc[::-1]  # le 1er en haut
+    termes = [("Couverture des compétences", POIDS_COUVERTURE * top["couverture"], BLEU),
+              ("Intérêt déclaré", POIDS_INTERET * top["interet"], ORANGE),
+              ("Affinité avec le poste visé", POIDS_AFFINITE * top["affinite"], AQUA)]
+    fig = go.Figure([go.Bar(y=top["JobTitle"], x=v, name=nom, orientation="h",
+                            marker=dict(color=c, line=dict(color="white", width=2)),
+                            hovertemplate="%{y}<br>" + nom + " : %{x:.0%}<extra></extra>")
+                     for nom, v, c in termes])
+    fig.add_trace(go.Scatter(y=top["JobTitle"], x=top["score"], mode="text", text=[f"{s:.0%}" for s in top["score"]],
+                             textposition="middle right", textfont=dict(color=ENCRE_2), showlegend=False,
+                             hoverinfo="skip"))
+    fig.update_layout(barmode="stack", bargap=0.35, legend=dict(orientation="h", y=-0.12, x=0),
+                      xaxis=dict(tickformat=".0%", gridcolor=GRILLE, range=[0, max(top["score"].max() * 1.15, 0.1)]),
+                      yaxis=dict(automargin=True))
+    return _mise_en_page(fig, 70 + 38 * len(top))
+
+
+def barres_blocs_metier(blocs: pd.DataFrame) -> go.Figure:
+    """Couverture Sᵢ de chaque bloc requis par le métier ; Wᵢ (poids du bloc) dans l'étiquette."""
+    b = blocs.iloc[::-1]
+    etiquettes = [f"{nom}  (W={w:g})" for nom, w in zip(b.index, b["W"])]
+    fig = go.Figure(go.Bar(y=etiquettes, x=b["S"], orientation="h", marker=dict(color=BLEU),
+                           text=[f"{s:.0%}" for s in b["S"]], textposition="outside",
+                           textfont=dict(color=ENCRE_2),
+                           hovertemplate="%{y}<br>Sᵢ = %{x:.0%}<extra></extra>"))
+    fig.update_layout(bargap=0.4, xaxis=dict(range=[0, 1.1], tickformat=".0%", gridcolor=GRILLE),
+                      yaxis=dict(automargin=True))
+    return _mise_en_page(fig, 50 + 34 * len(b))
+
+
+def heatmap_similarites(sim: pd.DataFrame) -> go.Figure:
+    """Cosinus SBERT entre chaque phrase de l'utilisateur et les compétences les mieux scorées."""
+    fig = go.Figure(go.Heatmap(
+        z=sim.values, x=[_court(c, 30) for c in sim.columns], y=[_court(p) for p in sim.index],
+        customdata=[[[p, c] for c in sim.columns] for p in sim.index],
+        colorscale=[[i / (len(RAMPE_BLEUE) - 1), c] for i, c in enumerate(RAMPE_BLEUE)],
+        xgap=2, ygap=2, colorbar=dict(title="cosinus", thickness=10),
+        hovertemplate="« %{customdata[0]} »<br>%{customdata[1]}<br>cosinus = %{z:.2f}<extra></extra>"))
+    fig.update_layout(xaxis=dict(tickangle=-40, automargin=True), yaxis=dict(automargin=True, autorange="reversed"))
+    return _mise_en_page(fig, 160 + 30 * len(sim))
+
+
+def axes_radar(blocs: pd.DataFrame, blocs_cibles: list[str]) -> list[str]:
+    """Blocs utiles aux métiers visés + blocs où l'utilisateur a marqué des points (3 à 8 axes)."""
+    axes = [b for b in blocs_cibles if b in blocs.index]
+    axes += [b for b in blocs[blocs["score"] >= 0.2].index if b not in axes]
+    axes += [b for b in blocs.index if b not in axes][: max(0, 3 - len(axes))]
+    return axes[:8]
+
+
+# --------------------------------------------------------------------------
+# Écran de résultats
+# --------------------------------------------------------------------------
+def calculer_resultats(reponse: dict, cibles: list[str]):
+    moteur = charger_moteur()
+    comp = scorer_competences(moteur, reponse)
+    met = scorer_metiers(moteur, reponse, cibles, comp)
+    # Matrice phrases x compétences, pour montrer d'où viennent les scores sémantiques.
+    phrases = phrases_affirmatives(textes_competences_reponse(reponse))
+    sim = None
+    if phrases:
+        top = comp.sort_values("score_ouvert", ascending=False).head(10).index
+        cols = moteur.competences["CompetencyID"].tolist()
+        s = moteur.similarites(phrases)[:, [cols.index(c) for c in top]]
+        sim = pd.DataFrame(s, index=phrases, columns=comp.loc[top, "Competency"])
+    return comp, met, sim
+
+
 def afficher_resultats():
+    reponse = st.session_state.reponse
     if "resultats" not in st.session_state:
         with st.spinner("Analyse de votre profil…"):
-            moteur = charger_moteur()
-            comp = scorer_competences(moteur, st.session_state.reponse)
-            met = scorer_metiers(moteur, st.session_state.reponse, st.session_state.cibles, comp)
-        st.session_state.resultats = (comp, met)
-    comp, met = st.session_state.resultats
+            st.session_state.resultats = calculer_resultats(reponse, st.session_state.cibles)
+    comp, met, sim = st.session_state.resultats
+    blocs = scores_blocs(comp)
+    blocs_cibles = list((reponse.get("likert") or {}).keys())  # blocs jugés utiles pour les métiers visés
 
+    # 1. Synthèse du profil
+    question("Votre profil en un coup d'œil")
+    for phrase in synthese_profil(blocs, comp, blocs_cibles):
+        st.markdown(phrase)
+    st.plotly_chart(radar_profil(blocs, axes_radar(blocs, blocs_cibles)), config={"displayModeBar": False})
+    st.caption("Score d'un bloc = moyenne des scores de ses compétences. Chaque score de compétence combine "
+               f"vos réponses fermées ({POIDS_FERME:.0%}) et la similarité sémantique de vos textes ({POIDS_OUVERT:.0%}).")
+
+    # 2. Top 3 des métiers
     question("Les métiers qui vous correspondent le mieux")
     for rang, m in enumerate(met.head(3).itertuples(), start=1):
         with st.container(border=True):
             st.markdown(f"**{rang}. {m.JobTitle}**")
             st.progress(min(m.score, 1.0), text=f"Score : {m.score:.0%} · compétences {m.couverture:.0%}")
             st.caption(m.Description)
-            if m.acquises:
+            st.markdown(expliquer_metier(m, comp, rang))
+            c1, c2 = st.columns(2)
+            with c1:
                 st.markdown("**Vos atouts**")
-                for c in m.acquises[:3]:
+                for c in m.acquises[:3] or []:
                     st.markdown(f"- {comp.at[c, 'Competency']}")
-                    if comp.at[c, "preuve"]:
-                        st.text(f"« {comp.at[c, 'preuve']} »")
-            if m.manquantes:
-                st.markdown("**À développer**")
-                for c in m.manquantes[:3]:
-                    st.markdown(f"- {comp.at[c, 'Competency']}")
+                if not m.acquises:
+                    st.caption("Aucune compétence requise n'est encore acquise.")
+            with c2:
+                if m.manquantes:
+                    st.markdown("**À développer**")
+                    for c in m.manquantes[:3]:
+                        st.markdown(f"- {comp.at[c, 'Competency']}")
+            with st.expander("Couverture par bloc de compétences"):
+                st.plotly_chart(barres_blocs_metier(m.blocs), config={"displayModeBar": False},
+                                key=f"blocs_{m.JobID}")
+                st.caption("Sᵢ = couverture des compétences du bloc requises par ce métier ; Wᵢ = somme de leurs "
+                           "poids (2 = compétence clé, 1 = utile). Couverture = Σ Wᵢ·Sᵢ / (Σ Wᵢ + 2), "
+                           "le +2 pénalisant les métiers décrits par très peu de compétences.")
+
+    # 3. Comparaison des métiers et détail du calcul
+    question("Comparaison des métiers")
+    st.plotly_chart(barres_metiers(met), config={"displayModeBar": False})
+    st.caption(f"Score = {POIDS_COUVERTURE:g} × couverture + {POIDS_INTERET:g} × intérêt déclaré "
+               f"+ {POIDS_AFFINITE:g} × affinité sémantique entre votre poste idéal et la description du métier.")
+
+    with st.expander("Comment l'analyse sémantique a lu vos réponses"):
+        if sim is not None:
+            st.markdown("Chaque phrase de vos textes est encodée par **SBERT** "
+                        "(`paraphrase-multilingual-MiniLM-L12-v2`) puis comparée, par **similarité cosinus**, "
+                        "aux 122 compétences du référentiel. Voici les 10 compétences les plus proches :")
+            st.plotly_chart(heatmap_similarites(sim), config={"displayModeBar": False})
+            st.caption("Les phrases négatives (« je n'ai jamais… ») sont écartées avant l'encodage, "
+                       "car SBERT distingue mal la négation.")
+        detail = comp.sort_values("score", ascending=False).head(12)
+        st.dataframe(
+            detail.rename(columns={"Competency": "Compétence", "BlockName": "Bloc", "score_ferme": "Réponses fermées",
+                                   "score_ouvert": "Textes (SBERT)", "score": "Score", "preuve": "Phrase la plus proche"})
+                  [["Compétence", "Bloc", "Réponses fermées", "Textes (SBERT)", "Score", "Phrase la plus proche"]],
+            hide_index=True, column_config={c: st.column_config.ProgressColumn(c, min_value=0, max_value=1, format="%.2f")
+                                            for c in ["Réponses fermées", "Textes (SBERT)", "Score"]})
 
 
 # --------------------------------------------------------------------------
